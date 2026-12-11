@@ -64,3 +64,30 @@ export function listProfiles () {
   }
   return [...names].sort()
 }
+
+// A profile can be bound to one person's email address (TASK-440): the CLI refuses to sign it in,
+// or use a saved session, as anyone else. Stored on the profile's account file.
+const normaliseEmail = email => String(email || '').trim().toLowerCase()
+export function boundEmail (name) {
+  return normaliseEmail(readProfile(name)?.boundEmail) || null
+}
+export function bindProfile (name, email) {
+  const file = path.join(accountsDirectory(), `${profileName(name)}.json`)
+  if (!fs.existsSync(file)) throw new Error(`Profile ${profileName(name)} doesn't exist yet. Sign in to it once, then bind it.`)
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (email === null) delete config.boundEmail
+  else {
+    const value = normaliseEmail(email)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error('Give an email address to bind this profile to.')
+    config.boundEmail = value
+  }
+  fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
+  return config.boundEmail || null
+}
+export function assertBoundTo (name, email) {
+  const bound = boundEmail(name)
+  if (bound === null || normaliseEmail(email) === bound) return
+  const error = new Error(`Profile ${profileName(name)} is for ${bound}, but ${email ? `this session is ${email}` : "this session's email is unknown"}. Nothing was used. Sign in again with: cweb login -p ${profileName(name)} --switch-account --no-browser, and open the link in a fresh private window.`)
+  error.code = 'profile_binding'
+  throw error
+}
