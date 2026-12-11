@@ -58,6 +58,28 @@ clients register both. `--port` supports another registered
 loopback port. The switch flow returns from Cognito logout before starting a PKCE sign-in.
 A short-lived localhost cookie keeps the logout return in the same browser.
 
+## Bind a profile to one account
+
+A profile acts as whoever last signed in to it. To make sure a profile is only ever used as one
+person (for example an agent's profile), bind it to their email address:
+
+```bash
+cweb -p connected-web-global-claude profiles bind claude.user@connected-web.net
+cweb profiles            # shows "(bound to …)" next to bound profiles
+cweb profiles unbind -p connected-web-global-claude
+```
+
+A bound profile:
+
+- always signs in with the switch-account flow, so the browser's saved account isn't reused
+  silently;
+- refuses a sign-in as any other email address before any token is saved;
+- refuses to use a saved session for any other email address, for `whoami`, `curl` and every app
+  command, so nothing is sent as the wrong person.
+
+When it refuses, sign in again with `cweb login -p PROFILE --switch-account --no-browser` and open
+the printed link in a fresh private window.
+
 ## App commands
 
 `cweb plugins` lists supported apps and installation status. Each app owns its

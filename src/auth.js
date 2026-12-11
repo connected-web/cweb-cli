@@ -1,4 +1,4 @@
-import { ensureProfile, profileName, readProfile } from './profiles.js'
+import { assertBoundTo, boundEmail, ensureProfile, profileName, readProfile } from './profiles.js'
 import { loadProfileInfo, saveProfileInfo, decodeJwtPayload, isTokenValid } from './profile-storage.js'
 import { browserLogin } from './browser.js'
 
@@ -41,7 +41,7 @@ function storeTokens (profile, data, previous = loadSession(profile)) {
   })
   return data.access_token
 }
-export async function accessToken (profile, options = {}) {
+async function sessionToken (profile, options = {}) {
   const info = loadSession(profile)
   if (isTokenValid(info.token?.access, info.token?.expiresAt)) return info.token.access
   if (info.refresh?.token) {
@@ -55,6 +55,12 @@ export async function accessToken (profile, options = {}) {
     }
   }
   throw new Error(`No valid user session for ${profile}. Run: cweb login -p ${profile} --interactive`)
+}
+/** A usable token for the profile, refused when the profile is bound to someone else (TASK-440). */
+export async function accessToken (profile, options = {}) {
+  const token = await sessionToken(profile, options)
+  if (boundEmail(profile) !== null) assertBoundTo(profile, (await identity(profile, token)).email)
+  return token
 }
 export async function identity (profile, token) {
   const claims = decodeJwtPayload(token)
@@ -106,7 +112,8 @@ export async function login (profile, options = {}, authenticate = browserLogin)
       if (!process.stdin.isTTY) throw error
     }
   }
-  const switching = Boolean(options['switch-account'])
+  // A bound profile never silently reuses the browser's saved account (TASK-440).
+  const switching = Boolean(options['switch-account']) || boundEmail(profile) !== null
   const previous = switching ? loadSession(profile) : undefined
   const previousSubject = decodeJwtPayload(previous?.token?.access || '').sub || previous?.user?.sub
   const token = await authenticate({
@@ -121,6 +128,8 @@ export async function login (profile, options = {}, authenticate = browserLogin)
       if (switching && previousSubject && decodeJwtPayload(data.access_token).sub === previousSubject) {
         throw new Error('The browser signed in to the same account. Retry with --switch-account --no-browser and open the link in a fresh private window.')
       }
+      // Refuse a sign-in as anyone but the bound person, before any token is saved (TASK-440).
+      if (boundEmail(profile) !== null) assertBoundTo(profile, data.id_token ? decodeJwtPayload(data.id_token).email : null)
       const session = loadSession(profile)
       if (switching) {
         delete session.token; delete session.refresh; delete session.user

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { profileName, listProfiles } from './profiles.js'
+import { bindProfile, boundEmail, profileName, listProfiles } from './profiles.js'
 import { login, logout, whoami } from './auth.js'
 import { installPackage, installPlugin, listPlugins, plugins, runPlugin } from './plugins.js'
 import { isEngineeringCall, forwardEngineering } from './compatibility.js'
@@ -12,7 +12,8 @@ Usage: cweb [-p PROFILE] <command> [options]
   login                 Sign in to Global (use --interactive or --switch-account)
   logout                Clear the local CLI session
   whoami                Show the signed-in account and environment
-  profiles              List saved profiles
+  profiles              List saved profiles, with the email each is bound to
+  profiles bind EMAIL   Only allow this profile to be signed in as EMAIL (unbind to remove)
   plugins               List available app commands and installation status
   install <app>         Install an app's CLI through npm
   <app> …               Run an installed app command; use <app> --help
@@ -71,10 +72,20 @@ export async function run (argv) {
     if (parsed.args.length !== 1) throw new Error('Usage: cweb install <app>')
     return installPlugin(parsed.args[0])
   }
+  if (parsed.command === 'profiles' && ['bind', 'unbind'].includes(parsed.args[0])) {
+    // cweb -p NAME profiles bind EMAIL, or cweb profiles unbind -p NAME (TASK-440).
+    const [action, ...rest] = parsed.args
+    const email = action === 'bind' ? rest.shift() : null
+    if (action === 'bind' && (!email || email.startsWith('-'))) throw new Error('Usage: cweb -p PROFILE profiles bind EMAIL')
+    const target = profileName(coreOptions(rest).profile || parsed.profile)
+    const bound = bindProfile(target, email)
+    process.stdout.write(bound ? `Profile ${target} is bound to ${bound}.\n` : `Profile ${target} is no longer bound to an email address.\n`)
+    return 0
+  }
   const options = { environment: parsed.environment, ...coreOptions(parsed.args) }
   const profile = profileName(options.profile || parsed.profile)
   if (parsed.command === 'self-update') return installPackage('@connected-web/cweb')
-  if (parsed.command === 'profiles') { process.stdout.write(listProfiles().join('\n') + '\n'); return 0 }
+  if (parsed.command === 'profiles') { process.stdout.write(listProfiles().map(name => boundEmail(name) ? `${name} (bound to ${boundEmail(name)})` : name).join('\n') + '\n'); return 0 }
   if (parsed.command === 'plugins') { listPlugins(options.json); return 0 }
   if (parsed.command === 'login') { await login(profile, options); return 0 }
   if (parsed.command === 'logout') { logout(profile); return 0 }
