@@ -4,17 +4,30 @@ import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 import { loginPage } from './browser-page.js'
 
+/** How to open an address on this system. */
+export function browserCommand (url, platform = process.platform, wsl = false) {
+  if (platform === 'win32' || wsl) return ['powershell.exe', ['-NoProfile', '-Command', `Start-Process '${url.replaceAll("'", "''")}'`]]
+  return platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]]
+}
+
+/** Starts a command in the background. `failed` is called if it can't start or reports an error. */
+export function launch (command, args, failed = () => {}) {
+  // On Windows a detached PowerShell has no console: it opens nothing and still reports success.
+  const windows = process.platform === 'win32'
+  const child = spawn(command, args, { detached: !windows, windowsHide: true, stdio: 'ignore' })
+  child.on('error', failed)
+  child.on('exit', code => { if (code !== 0) failed() })
+  child.unref()
+}
+
 export function openBrowser (url) {
   let wsl = false
   try { wsl = fs.readFileSync('/proc/version', 'utf8').toLowerCase().includes('microsoft') } catch {}
-  let command; let args
-  if (process.platform === 'win32' || wsl) {
-    command = 'powershell.exe'
-    args = ['-NoProfile', '-Command', `Start-Process '${url.replaceAll("'", "''")}'`]
-  } else if (process.platform === 'darwin') { command = 'open'; args = [url] } else { command = 'xdg-open'; args = [url] }
-  const child = spawn(command, args, { detached: true, stdio: 'ignore' })
-  child.on('error', () => process.stderr.write(`Open this address in your browser:\n${url}\n`))
-  child.unref()
+  let told = false
+  launch(...browserCommand(url, process.platform, wsl), () => {
+    if (!told) process.stderr.write('The browser could not be opened. Use the address above.\n')
+    told = true
+  })
 }
 
 export function browserLogin ({ oauthUrl, clientId, scopes, switchAccount = false, noBrowser = false, port = 12025, timeout = 180000, open = openBrowser, complete = result => result }) {
@@ -98,7 +111,7 @@ export function browserLogin ({ oauthUrl, clientId, scopes, switchAccount = fals
       if (noBrowser) {
         process.stderr.write(`Open this address in a fresh private browser window:\n${start}\n`)
       } else {
-        process.stderr.write(`Opening ${switchAccount ? 'account switch' : 'sign-in'} in your browser.\n`)
+        process.stderr.write(`Opening ${switchAccount ? 'account switch' : 'sign-in'} in your browser. If nothing opens, use this address:\n${start}\n`)
         try { open(start.toString()) } catch (error) { finish(error) }
       }
     })
