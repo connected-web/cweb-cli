@@ -30,9 +30,23 @@ export async function runPlugin (name, args, profile, environment) {
   }
   return result.code
 }
+/** The version npm has installed for everyone on this computer, or undefined. */
+async function installedVersion (npm, packageName) {
+  try {
+    const { stdout } = await runProcess(npm.file, [...npm.prefix, 'ls', '--global', '--depth=0', '--json', packageName], { capture: true })
+    return JSON.parse(stdout).dependencies?.[packageName]?.version
+  } catch { return undefined } // Only used to say what happened.
+}
 export async function installPackage (packageName) {
   const npm = npmCommand()
-  return (await runProcess(npm.file, [...npm.prefix, 'install', '--global', `${packageName}@latest`, '--registry=https://registry.npmjs.org', '--@connected-web:registry=https://registry.npmjs.org'])).code
+  const before = await installedVersion(npm, packageName)
+  const { code } = await runProcess(npm.file, [...npm.prefix, 'install', '--global', `${packageName}@latest`, '--registry=https://registry.npmjs.org', '--@connected-web:registry=https://registry.npmjs.org'])
+  const now = code === 0 ? await installedVersion(npm, packageName) : undefined
+  if (now !== undefined) {
+    const name = packageName.split('/').at(-1)
+    process.stdout.write(before === now ? `${name} ${now} is already the latest version.\n` : `Installed ${name} ${now}${before === undefined ? '' : ` (was ${before})`}.\n`)
+  }
+  return code
 }
 export async function installPlugin (name) {
   if (!Object.hasOwn(plugins, name)) throw new Error(`Unknown app: ${name}. Run cweb plugins to see available commands.`)

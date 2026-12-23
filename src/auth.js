@@ -116,16 +116,20 @@ export async function login (profile, options = {}, authenticate = browserLogin)
   const switching = Boolean(options['switch-account']) || boundEmail(profile) !== null
   const previous = switching ? loadSession(profile) : undefined
   const previousSubject = decodeJwtPayload(previous?.token?.access || '').sub || previous?.user?.sub
+  let sameAccount = false
   const token = await authenticate({
     oauthUrl: config.identity.oauthUrl,
     clientId: config.identity.clientId,
     scopes: config.identity.scopes || 'openid email profile',
     switchAccount: switching,
+    wants: options['switch-account'] ? 'account switch' : 'sign-in',
     noBrowser: options['no-browser'],
     port: options.port ? Number(options.port) : 12025,
     complete: async ({ code, verifier, redirectUri }) => {
       const data = await tokenRequest(config, { grant_type: 'authorization_code', client_id: config.identity.clientId, code, code_verifier: verifier, redirect_uri: redirectUri })
-      if (switching && previousSubject && decodeJwtPayload(data.access_token).sub === previousSubject) {
+      sameAccount = Boolean(previousSubject) && decodeJwtPayload(data.access_token).sub === previousSubject
+      // Only a failure for someone who asked to change account. On a bound profile, the same person is right.
+      if (options['switch-account'] && sameAccount) {
         throw new Error('The browser signed in to the same account. Retry with --switch-account --no-browser and open the link in a fresh private window.')
       }
       // Refuse a sign-in as anyone but the bound person, before any token is saved (TASK-440).
@@ -138,5 +142,6 @@ export async function login (profile, options = {}, authenticate = browserLogin)
     }
   })
   if (options['get-access-token']) { process.stdout.write(token); return }
+  if (sameAccount) process.stderr.write('You’re still signed in with the same account.\n')
   return whoami(profile, options)
 }

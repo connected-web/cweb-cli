@@ -30,7 +30,7 @@ export function openBrowser (url) {
   })
 }
 
-export function browserLogin ({ oauthUrl, clientId, scopes, switchAccount = false, noBrowser = false, port = 12025, timeout = 180000, open = openBrowser, complete = result => result }) {
+export function browserLogin ({ oauthUrl, clientId, scopes, switchAccount = false, wants = switchAccount ? 'account switch' : 'sign-in', noBrowser = false, port = 12025, timeout = 180000, open = openBrowser, complete = result => result }) {
   const verifier = crypto.randomBytes(32).toString('base64url')
   const state = crypto.randomBytes(24).toString('base64url')
   const logoutState = crypto.randomBytes(24).toString('base64url')
@@ -111,7 +111,7 @@ export function browserLogin ({ oauthUrl, clientId, scopes, switchAccount = fals
       if (noBrowser) {
         process.stderr.write(`Open this address in a fresh private browser window:\n${start}\n`)
       } else {
-        process.stderr.write(`Opening ${switchAccount ? 'account switch' : 'sign-in'} in your browser. If nothing opens, use this address:\n${start}\n`)
+        process.stderr.write(`Opening ${wants} in your browser. If nothing opens, use this address:\n${start}\n`)
         try { open(start.toString()) } catch (error) { finish(error) }
       }
     })

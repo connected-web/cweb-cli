@@ -1,11 +1,10 @@
-import fs from 'node:fs'
 import { bindProfile, boundEmail, profileName, listProfiles } from './profiles.js'
 import { login, logout, whoami } from './auth.js'
 import { installPackage, installPlugin, listPlugins, plugins, runPlugin } from './plugins.js'
 import { isEngineeringCall, forwardEngineering } from './compatibility.js'
 import { curl } from './curl.js'
+import { announceVersion, version } from './version.js'
 
-const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 const help = `Connected Web CLI ${version}
 Usage: cweb [-p PROFILE] <command> [options]
 
@@ -63,6 +62,7 @@ function coreOptions (args) {
 }
 export async function run (argv) {
   const parsed = commandLine(argv)
+  if (!['version', '--version', '-v', 'self-update'].includes(parsed.command)) announceVersion()
   if (parsed.engineering || isEngineeringCall(parsed.command, parsed.args)) return forwardEngineering(argv)
   if (Object.hasOwn(plugins, parsed.command)) return runPlugin(parsed.command, parsed.args, parsed.profile ? profileName(parsed.profile) : undefined, parsed.environment)
   if (parsed.command === 'curl') return curl(parsed.args, profileName(parsed.profile), { environment: parsed.environment })
