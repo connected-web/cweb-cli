@@ -112,7 +112,10 @@ test('on Windows, what it launches really runs', { skip: process.platform !== 'w
   assert.ok(existsSync(file))
 })
 
-test('says so when the command cannot start or fails', async () => {
+test('says so when the command cannot start or fails', async t => {
+  // Launched commands don't keep Node running. Signing in, the callback server does; here, this.
+  const awake = setInterval(() => {}, 1000)
+  t.after(() => clearInterval(awake))
   await new Promise(resolve => launch('no-such-command-cweb', [], resolve))
   await new Promise(resolve => launch(process.execPath, ['-e', 'process.exit(3)'], resolve))
 })
