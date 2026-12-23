@@ -3,7 +3,10 @@ import { test } from 'node:test'
 import crypto from 'node:crypto'
 import { once } from 'node:events'
 import net from 'node:net'
-import { browserLogin } from '../src/browser.js'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { browserCommand, browserLogin, launch } from '../src/browser.js'
 
 test('browser sign-in rejects a wrong state, serves the styled page and closes preconnections', async t => {
   let opened
@@ -89,4 +92,40 @@ test('manual browser sign-in prints a link and shows failure when the CLI reject
   assert.match(page, /Connected Web login not completed/)
   assert.doesNotMatch(page, /Your authentication was successful|same account/)
   await rejected
+})
+
+test('opens an address the way each system does, quoting it for PowerShell', () => {
+  const url = "https://example.com/?a=1&b=it's"
+  assert.deepEqual(browserCommand(url, 'win32'), ['powershell.exe', ['-NoProfile', '-Command', "Start-Process 'https://example.com/?a=1&b=it''s'"]])
+  assert.equal(browserCommand(url, 'linux', true)[0], 'powershell.exe')
+  assert.deepEqual(browserCommand(url, 'darwin'), ['open', [url]])
+  assert.deepEqual(browserCommand(url, 'linux'), ['xdg-open', [url]])
+})
+
+test('on Windows, what it launches really runs', { skip: process.platform !== 'win32' }, async t => {
+  // Start-Process as for a browser, but writing a file. Detached, this did nothing and said nothing.
+  const folder = mkdtempSync(join(tmpdir(), 'cweb-open-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, 'opened.txt')
+  launch('powershell.exe', ['-NoProfile', '-Command', `Start-Process cmd -ArgumentList '/c echo ok> "${file}"' -WindowStyle Hidden`])
+  for (let wait = 0; wait < 150 && !existsSync(file); wait++) await new Promise(resolve => setTimeout(resolve, 100))
+  assert.ok(existsSync(file))
+})
+
+test('says so when the command cannot start or fails', async t => {
+  // Launched commands don't keep Node running. Signing in, the callback server does; here, this.
+  const awake = setInterval(() => {}, 1000)
+  t.after(() => clearInterval(awake))
+  await new Promise(resolve => launch('no-such-command-cweb', [], resolve))
+  await new Promise(resolve => launch(process.execPath, ['-e', 'process.exit(3)'], resolve))
+})
+
+test('always prints the address as well as opening it', async t => {
+  let output = ''
+  const stderr = t.mock.method(process.stderr, 'write', message => { output += message; return true })
+  let opened
+  const pending = browserLogin({ oauthUrl: 'https://example.com', clientId: 'client', scopes: 'openid', port: 0, timeout: 200, open: url => { opened = url } })
+  await assert.rejects(pending, /Timed out/)
+  stderr.mock.restore()
+  assert.ok(output.includes(`If nothing opens, use this address:\n${opened}`))
 })
