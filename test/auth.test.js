@@ -116,3 +116,24 @@ test('account switching rejects the same subject and preserves the old session u
   `], { env: f.env, cwd: f.home })
   assert.equal(result.code, 0, result.stderr)
 })
+
+test('signing in again as the same person is fine, unless they asked to change account', async t => {
+  const f = fixture(t)
+  const base = await server(t, (req, res) => {
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ access_token: jwt({ again: true }), id_token: jwt({ email: 'account@example.test' }), refresh_token: 'new-refresh' }))
+  })
+  fs.writeFileSync(path.join(f.accounts, 'mine.json'), JSON.stringify({ environment: 'global', identity: { oauthUrl: base, clientId: 'client' } }))
+  session(f.home, 'mine', { token: { access: jwt() }, refresh: { token: 'old-refresh' } })
+  assert.equal((await f.exec(['-p', 'mine', 'profiles', 'bind', 'account@example.test'])).code, 0)
+  const result = await run(process.execPath, ['--input-type=module', '-e', `
+    import { loadSession, login } from ${JSON.stringify(new URL('../src/auth.js', import.meta.url).href)}
+    const authenticate = async ({ complete, wants }) => { console.log('wants ' + wants); return complete({ code: 'c', verifier: 'v', redirectUri: 'http://localhost:12025/' }) }
+    await login('mine', { interactive: true }, authenticate)
+    console.log(loadSession('mine').refresh.token)
+    await login('mine', { 'switch-account': true }, authenticate).catch(error => console.log(error.message))
+  `], { env: f.env, cwd: f.home })
+  assert.equal(result.code, 0, result.stderr)
+  assert.match(result.stderr, /still signed in with the same account/)
+  assert.match(result.stdout, /wants sign-in[\s\S]*Signed in as: account@example\.test[\s\S]*new-refresh[\s\S]*wants account switch[\s\S]*fresh private window/)
+})
